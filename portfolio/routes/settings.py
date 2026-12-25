@@ -9,6 +9,8 @@ from portfolio.services.settings import (
     BIRTHDATE_KEYS,
     DRIFT_THRESHOLD_KEY,
     PRICE_REFRESH_KEY,
+    SS_ANNUAL_KEYS,
+    SS_START_AGE_KEYS,
     TAX_RATE_GAINS_KEY,
     TAX_RATE_KEYS,
     TAX_RATE_ORDINARY_KEY,
@@ -18,6 +20,8 @@ from portfolio.services.settings import (
     parse_birthdate,
     parse_drift_threshold,
     parse_price_refresh_minutes,
+    parse_ss_annual,
+    parse_ss_start_age,
     parse_withdrawal_rate,
     parse_withdrawal_years,
 )
@@ -25,6 +29,16 @@ from portfolio.services.settings import (
 _TAX_RATE_LABELS = {
     TAX_RATE_ORDINARY_KEY: "Ordinary tax rate",
     TAX_RATE_GAINS_KEY: "Gains tax rate",
+}
+
+_SS_ANNUAL_LABELS = {
+    "ss_annual_bill": "Bill's Social Security",
+    "ss_annual_akiko": "Akiko's Social Security",
+}
+
+_SS_START_LABELS = {
+    "ss_start_age_bill": "Bill's claiming age",
+    "ss_start_age_akiko": "Akiko's claiming age",
 }
 
 bp = Blueprint("settings", __name__)
@@ -80,6 +94,16 @@ def update_settings():
         elif key == DRIFT_THRESHOLD_KEY:
             try:
                 value = parse_drift_threshold(value)
+            except ValueError as exc:
+                return jsonify({"error": str(exc)}), 400
+        elif key in SS_ANNUAL_KEYS:
+            try:
+                value = parse_ss_annual(value, _SS_ANNUAL_LABELS[key])
+            except ValueError as exc:
+                return jsonify({"error": str(exc)}), 400
+        elif key in SS_START_AGE_KEYS:
+            try:
+                value = parse_ss_start_age(value, _SS_START_LABELS[key])
             except ValueError as exc:
                 return jsonify({"error": str(exc)}), 400
         elif not isinstance(value, str):

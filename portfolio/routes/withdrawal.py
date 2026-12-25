@@ -5,11 +5,15 @@ from datetime import date, datetime
 from flask import Blueprint, jsonify, request
 
 from portfolio.db import get_db
+from portfolio.services.income_forecast import forecast_income
 from portfolio.services.rmd import project_rmds, resolve_rmd_balances
 from portfolio.services.settings import (
     get_owner_birthdates,
+    get_ss_assumptions,
     get_tax_assumptions,
     get_withdrawal_assumptions,
+    parse_ss_annual,
+    parse_ss_start_age,
     parse_withdrawal_rate,
     parse_withdrawal_years,
 )
@@ -71,6 +75,23 @@ def get_withdrawal_projection():
             float(parse_withdrawal_rate(args["gains_tax"], "Gains tax rate"))
             if "gains_tax" in args else tax["tax_rate_gains"]
         )
+        ss = get_ss_assumptions()
+        ss_bill = (
+            float(parse_ss_annual(args["ss_bill"], "Bill's Social Security"))
+            if "ss_bill" in args else ss["ss_annual_bill"]
+        )
+        ss_akiko = (
+            float(parse_ss_annual(args["ss_akiko"], "Akiko's Social Security"))
+            if "ss_akiko" in args else ss["ss_annual_akiko"]
+        )
+        ss_start_bill = (
+            int(parse_ss_start_age(args["ss_start_bill"], "Bill's claiming age"))
+            if "ss_start_bill" in args else ss["ss_start_age_bill"]
+        )
+        ss_start_akiko = (
+            int(parse_ss_start_age(args["ss_start_akiko"], "Akiko's claiming age"))
+            if "ss_start_akiko" in args else ss["ss_start_age_akiko"]
+        )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
@@ -95,4 +116,23 @@ def get_withdrawal_projection():
         gains_tax_pct=gains_tax,
         as_of=as_of,
     )
+    birthdates = get_owner_birthdates()
+    result["income"] = forecast_income(
+        result["rows"],
+        ss_annual_bill=ss_bill,
+        ss_annual_akiko=ss_akiko,
+        ss_start_age_bill=ss_start_bill,
+        ss_start_age_akiko=ss_start_akiko,
+        birthdate_bill=_parse_birthdate(birthdates.get("Bill")),
+        birthdate_akiko=_parse_birthdate(birthdates.get("Akiko")),
+        inflation_pct=inflation_rate,
+        ordinary_tax_pct=ordinary_tax,
+        as_of=as_of,
+    )
     return jsonify(result)
+
+
+def _parse_birthdate(raw: str | None) -> date | None:
+    if not raw:
+        return None
+    return datetime.strptime(raw, "%Y-%m-%d").date()

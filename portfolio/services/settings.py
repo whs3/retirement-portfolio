@@ -4,6 +4,12 @@ import math
 from datetime import date, datetime
 
 from portfolio.db import get_db
+from portfolio.services.income_forecast import (
+    DEFAULT_SS_START_AGE,
+    MAX_SS_ANNUAL,
+    MAX_SS_START_AGE,
+    MIN_SS_START_AGE,
+)
 from portfolio.services.withdrawal import MAX_YEARS
 
 PRICE_REFRESH_KEY = "price_refresh_minutes"
@@ -32,11 +38,18 @@ DRIFT_THRESHOLD_KEY = "drift_threshold_pts"
 DEFAULT_DRIFT_THRESHOLD_PTS = 5.0
 MAX_DRIFT_THRESHOLD_PTS = 50.0
 
+# Annual Social Security benefits in today's dollars, plus the age each
+# person starts. Empty or unset means no benefit / the default claiming age.
+SS_ANNUAL_KEYS = {"ss_annual_bill", "ss_annual_akiko"}
+SS_START_AGE_KEYS = {"ss_start_age_bill", "ss_start_age_akiko"}
+
 ALLOWED_SETTINGS = (
     {"fmp_api_key", PRICE_REFRESH_KEY}
     | BIRTHDATE_KEYS
     | WITHDRAWAL_RATE_KEYS
     | TAX_RATE_KEYS
+    | SS_ANNUAL_KEYS
+    | SS_START_AGE_KEYS
     | {WITHDRAWAL_YEARS_KEY, DRIFT_THRESHOLD_KEY}
 )
 
@@ -138,6 +151,79 @@ def get_drift_threshold_pts() -> float:
         return float(parse_drift_threshold(row["value"]))
     except ValueError:
         return DEFAULT_DRIFT_THRESHOLD_PTS
+
+
+def parse_ss_annual(value, field_name: str) -> str:
+    """Annual Social Security benefit in dollars. 0 clears it."""
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{field_name} must be a dollar amount")
+    if isinstance(value, str):
+        value = value.strip().replace("$", "").replace(",", "")
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{field_name} must be a dollar amount") from None
+    if math.isnan(n) or math.isinf(n):
+        raise ValueError(f"{field_name} is not a valid number")
+    if n < 0 or n > MAX_SS_ANNUAL:
+        raise ValueError(f"{field_name} must be between 0 and {MAX_SS_ANNUAL:,.0f}")
+    return str(n)
+
+
+def parse_ss_start_age(value, field_name: str) -> str:
+    """Claiming age. Social Security's window is 62 through 70."""
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"{field_name} must be a whole number of years")
+    if isinstance(value, str):
+        value = value.strip()
+    try:
+        as_float = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{field_name} must be a whole number of years") from None
+    if math.isnan(as_float) or math.isinf(as_float):
+        raise ValueError(f"{field_name} must be a whole number of years")
+    age = int(as_float)
+    if as_float != age:
+        raise ValueError(f"{field_name} must be a whole number of years")
+    if age < MIN_SS_START_AGE or age > MAX_SS_START_AGE:
+        raise ValueError(
+            f"{field_name} must be between {MIN_SS_START_AGE} and {MAX_SS_START_AGE}"
+        )
+    return str(age)
+
+
+def get_ss_assumptions() -> dict:
+    """Persisted Social Security inputs. Unset benefit is 0; unset age is 67."""
+    rows = get_db().execute(
+        "SELECT key, value FROM settings WHERE key IN (?, ?, ?, ?)",
+        (*SS_ANNUAL_KEYS, *SS_START_AGE_KEYS),
+    ).fetchall()
+    by_key = {r["key"]: r["value"] for r in rows}
+
+    def _amount(key: str) -> float:
+        raw = by_key.get(key)
+        if raw is None or raw == "":
+            return 0.0
+        try:
+            return float(parse_ss_annual(raw, key))
+        except ValueError:
+            return 0.0
+
+    def _age(key: str) -> int:
+        raw = by_key.get(key)
+        if raw is None or raw == "":
+            return DEFAULT_SS_START_AGE
+        try:
+            return int(parse_ss_start_age(raw, key))
+        except ValueError:
+            return DEFAULT_SS_START_AGE
+
+    return {
+        "ss_annual_bill": _amount("ss_annual_bill"),
+        "ss_annual_akiko": _amount("ss_annual_akiko"),
+        "ss_start_age_bill": _age("ss_start_age_bill"),
+        "ss_start_age_akiko": _age("ss_start_age_akiko"),
+    }
 
 
 def get_tax_assumptions() -> dict:

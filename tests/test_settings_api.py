@@ -113,6 +113,24 @@ def test_put_tax_rates(client):
     assert r.status_code == 400
 
 
+def test_put_social_security_assumptions(client):
+    r = client.put("/api/settings", json={
+        "ss_annual_bill": 24000,
+        "ss_annual_akiko": "18000",
+        "ss_start_age_bill": 70,
+        "ss_start_age_akiko": 62,
+    })
+    assert r.status_code == 200
+    got = client.get("/api/settings").get_json()
+    assert got["ss_annual_bill"] == "24000.0"
+    assert got["ss_annual_akiko"] == "18000.0"
+    assert got["ss_start_age_bill"] == "70"
+    assert got["ss_start_age_akiko"] == "62"
+
+    assert client.put("/api/settings", json={"ss_annual_bill": -1}).status_code == 400
+    assert client.put("/api/settings", json={"ss_start_age_akiko": 71}).status_code == 400
+
+
 def test_put_and_get_birthdate(client):
     r = client.put("/api/settings", json={"birthdate_bill": "1960-05-15"})
     assert r.status_code == 200

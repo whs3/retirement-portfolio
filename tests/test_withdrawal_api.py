@@ -72,6 +72,55 @@ def test_taxable_withdrawal_uses_gains_rate(client, insert_holding):
     assert row["rmd"] == 0
 
 
+def test_income_uses_saved_social_security_when_no_birthdate(client):
+    client.put("/api/settings", json={
+        "ss_annual_bill": 15000,
+        "ss_annual_akiko": 0,
+        "ss_start_age_bill": 67,
+        "tax_rate_ordinary": 10,
+    })
+    data = client.get("/api/withdrawal?years=1&inflation_rate=0&return_rate=0&rate=0").get_json()
+    row = data["income"]["rows"][0]
+    assert row["social_security"] == 15_000
+    assert row["rmd"] == 0
+    assert row["federal_tax"] == 1_275
+    assert row["net"] == 13_725
+    assert data["income"]["assumptions"]["ss_taxable_fraction"] == 0.85
+
+
+def test_income_query_params_override_saved_benefits(client):
+    client.put("/api/settings", json={"ss_annual_bill": 15000})
+    row = client.get(
+        "/api/withdrawal?years=1&inflation_rate=0&ordinary_tax=20&ss_bill=10000&ss_akiko=0"
+    ).get_json()["income"]["rows"][0]
+    assert row["social_security"] == 10_000
+    assert row["federal_tax"] == 1_700
+    assert row["net"] == 8_300
+
+
+def test_income_waits_for_claiming_age_when_birthdate_is_set(client):
+    from datetime import date
+
+    from portfolio.timezone_util import today_iso
+
+    born = date(date.fromisoformat(today_iso()).year - 40, 1, 1)
+    client.put("/api/settings", json={
+        "birthdate_bill": born.isoformat(),
+        "ss_annual_bill": 20000,
+    })
+    row = client.get(
+        "/api/withdrawal?years=1&inflation_rate=0&ss_bill=20000&ss_start_bill=67"
+    ).get_json()["income"]["rows"][0]
+    assert row["social_security"] == 0
+    assert row["net"] == 0
+
+
+def test_invalid_social_security_rejected(client):
+    assert client.get("/api/withdrawal?ss_bill=-5").status_code == 400
+    assert client.get("/api/withdrawal?ss_start_bill=61").status_code == 400
+    assert client.get("/api/withdrawal?ss_akiko=300000").status_code == 400
+
+
 def test_pretax_query_tax_rate_overrides_saved_default(client, insert_holding):
     insert_holding(owner="Bill", account_type="IRA", current_value=100_000)
     row = client.get(

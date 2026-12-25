@@ -7,7 +7,7 @@
 </div>
 
 <p class="text-muted" style="margin-bottom:1.5rem">
-  Estimates only, not tax or financial advice — both tools below use simple, deterministic models.
+  Estimates only, not tax or financial advice. The tools below use simple, deterministic models.
 </p>
 
 <!-- Withdrawal projection -->
@@ -74,6 +74,64 @@
           </tr>
         </thead>
         <tbody id="wdTableBody"></tbody>
+      </table>
+    </div>
+  </details>
+</div>
+
+<!-- Forecasted income -->
+<div class="card">
+  <h2 class="card-title">Forecasted Income</h2>
+  <p class="card-description">
+    Each year adds the household required distribution to Social Security, then
+    subtracts an estimated federal tax. Enter each person's annual benefit in
+    today's dollars. It starts the year they reach the claiming age on December 31
+    and then grows with the inflation rate above. If a birthdate is missing, that
+    benefit is included every year. Federal tax is the ordinary rate on the full
+    RMD and on 85% of Social Security. Withdrawals above the RMD stay in the
+    projection above.
+  </p>
+
+  <div class="form-grid" style="grid-template-columns:repeat(2,1fr)">
+    <div class="form-group">
+      <label for="ssBill">Bill's Social Security ($/year)</label>
+      <input type="number" id="ssBill" min="0" max="250000" step="100">
+    </div>
+    <div class="form-group">
+      <label for="ssAkiko">Akiko's Social Security ($/year)</label>
+      <input type="number" id="ssAkiko" min="0" max="250000" step="100">
+    </div>
+    <div class="form-group">
+      <label for="ssStartBill">Bill's claiming age</label>
+      <input type="number" id="ssStartBill" min="62" max="70" step="1">
+    </div>
+    <div class="form-group">
+      <label for="ssStartAkiko">Akiko's claiming age</label>
+      <input type="number" id="ssStartAkiko" min="62" max="70" step="1">
+    </div>
+  </div>
+
+  <div id="incomeSummary" class="text-muted" style="margin-bottom:1rem"></div>
+
+  <div id="incomeChartWrap" style="display:none;position:relative;height:280px;margin-bottom:1rem">
+    <canvas id="incomeChart"></canvas>
+  </div>
+
+  <details id="incomeTableWrap" style="display:none">
+    <summary style="cursor:pointer;font-size:0.875rem;color:var(--text-muted);margin-bottom:0.5rem">Year-by-year income</summary>
+    <div class="table-responsive">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Year</th>
+            <th class="text-right">RMD</th>
+            <th class="text-right">Social Security</th>
+            <th class="text-right">Gross income</th>
+            <th class="text-right">Federal tax</th>
+            <th class="text-right">After tax</th>
+          </tr>
+        </thead>
+        <tbody id="incomeTableBody"></tbody>
       </table>
     </div>
   </details>

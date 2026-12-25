@@ -1,6 +1,7 @@
 'use strict';
 
 let wdChart = null;
+let incomeChart = null;
 
 function fmt(n) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
@@ -17,9 +18,13 @@ function esc(s) {
 
 let wdSaveTimer  = null;
 let wdFetchToken = 0;
+// Social Security fields stay out of the request until the first response fills
+// them, so an early edit of the withdrawal rates cannot save a blank benefit as 0.
+let planningReady = false;
+let ssEdited = false;
 
 function currentWdInputs() {
-  return {
+  const inputs = {
     rate:           document.getElementById('wdRate').value,
     return_rate:    document.getElementById('wdReturn').value,
     inflation_rate: document.getElementById('wdInflation').value,
@@ -27,6 +32,13 @@ function currentWdInputs() {
     ordinary_tax:   document.getElementById('wdOrdinaryTax').value,
     gains_tax:      document.getElementById('wdGainsTax').value,
   };
+  if (planningReady) {
+    inputs.ss_bill       = document.getElementById('ssBill').value || '0';
+    inputs.ss_akiko      = document.getElementById('ssAkiko').value || '0';
+    inputs.ss_start_bill = document.getElementById('ssStartBill').value || '67';
+    inputs.ss_start_akiko = document.getElementById('ssStartAkiko').value || '67';
+  }
+  return inputs;
 }
 
 async function loadWithdrawal(useDefaults) {
@@ -59,11 +71,20 @@ async function loadWithdrawal(useDefaults) {
       document.getElementById('wdYears').value       = data.assumptions.years;
       document.getElementById('wdOrdinaryTax').value = data.assumptions.ordinary_tax_pct;
       document.getElementById('wdGainsTax').value    = data.assumptions.gains_tax_pct;
+      if (!ssEdited) {
+        const ss = (data.income && data.income.assumptions) || {};
+        document.getElementById('ssBill').value       = ss.ss_annual_bill ?? 0;
+        document.getElementById('ssAkiko').value      = ss.ss_annual_akiko ?? 0;
+        document.getElementById('ssStartBill').value  = ss.ss_start_age_bill ?? 67;
+        document.getElementById('ssStartAkiko').value = ss.ss_start_age_akiko ?? 67;
+      }
+      planningReady = true;
     }
 
     renderWithdrawalSummary(data);
     renderWithdrawalChart(data);
     renderWithdrawalTable(data);
+    renderIncome(data.income);
   } catch (err) {
     if (token !== wdFetchToken) return;
     status.textContent = `Request failed: ${err.message}`;
@@ -180,22 +201,118 @@ function renderWithdrawalTable(data) {
   wrap.style.display = '';
 }
 
+function renderIncome(income) {
+  const summary = document.getElementById('incomeSummary');
+  const wrap = document.getElementById('incomeChartWrap');
+  const tableWrap = document.getElementById('incomeTableWrap');
+  const body = document.getElementById('incomeTableBody');
+  const rows = (income && income.rows) || [];
+  if (!rows.length) {
+    summary.textContent = '';
+    wrap.style.display = 'none';
+    tableWrap.style.display = 'none';
+    if (incomeChart) { incomeChart.destroy(); incomeChart = null; }
+    return;
+  }
+
+  const firstWithIncome = rows.find(r => r.gross > 0.5);
+  if (!firstWithIncome) {
+    summary.textContent = `No required distribution or Social Security is included in ${rows[0].calendar_year}. `
+      + 'Enter a benefit, or set birthdates so later RMDs appear in this forecast.';
+  } else if (firstWithIncome === rows[0]) {
+    summary.textContent = `In ${firstWithIncome.calendar_year}, forecasted income is ${fmt(firstWithIncome.net)} `
+      + `after an estimated ${fmt(firstWithIncome.federal_tax)} in federal tax. `
+      + `That is ${fmt(firstWithIncome.rmd)} of required distributions and `
+      + `${fmt(firstWithIncome.social_security)} of Social Security.`;
+  } else {
+    summary.textContent = `In ${rows[0].calendar_year} there is no RMD or Social Security yet. `
+      + `The first year with income in this projection is ${firstWithIncome.calendar_year}, `
+      + `at ${fmt(firstWithIncome.net)} after tax.`;
+  }
+
+  body.innerHTML = rows.map(r => {
+    const taxTitle = `RMD tax ${fmt(r.rmd_tax)}, Social Security tax ${fmt(r.social_security_tax)} `
+      + `(85% of benefits at the ordinary rate). Bill ${fmt(r.social_security_bill)}, `
+      + `Akiko ${fmt(r.social_security_akiko)}.`;
+    return `
+    <tr>
+      <td>${r.year} (${r.calendar_year})</td>
+      <td class="text-right">${fmt(r.rmd)}</td>
+      <td class="text-right">${fmt(r.social_security)}</td>
+      <td class="text-right">${fmt(r.gross)}</td>
+      <td class="text-right" title="${esc(taxTitle)}">${fmt(r.federal_tax)}</td>
+      <td class="text-right">${fmt(r.net)}</td>
+    </tr>`;
+  }).join('');
+  tableWrap.style.display = '';
+  tableWrap.open = !!firstWithIncome;
+
+  const hasIncome = rows.some(r => r.gross > 0.5);
+  if (!hasIncome) {
+    wrap.style.display = 'none';
+    if (incomeChart) { incomeChart.destroy(); incomeChart = null; }
+    return;
+  }
+  wrap.style.display = '';
+
+  const labels = rows.map(r => r.calendar_year);
+  const values = rows.map(r => r.net);
+  const ctx = document.getElementById('incomeChart').getContext('2d');
+  if (incomeChart) incomeChart.destroy();
+  incomeChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        data:             values,
+        borderColor:      '#2563eb',
+        borderWidth:      2,
+        backgroundColor:  'rgba(37, 99, 235, 0.12)',
+        fill:             true,
+        pointRadius:      0,
+        pointHoverRadius: 4,
+        tension:          0.2,
+      }],
+    },
+    options: {
+      responsive:          true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => ' After tax: ' + fmt(c.parsed.y) } },
+      },
+      scales: {
+        x: { grid: { display: false } },
+        y: { ticks: { callback: v => fmt(v) }, grid: { color: '#f1f5f9' } },
+      },
+    },
+  });
+}
+
 function queueWithdrawalSave() {
   clearTimeout(wdSaveTimer);
   wdSaveTimer = setTimeout(async () => {
     const inputs = currentWdInputs();
+    const settings = {
+      withdrawal_rate:           inputs.rate,
+      withdrawal_return_rate:    inputs.return_rate,
+      withdrawal_inflation_rate: inputs.inflation_rate,
+      withdrawal_years:          inputs.years,
+      tax_rate_ordinary:         inputs.ordinary_tax,
+      tax_rate_gains:            inputs.gains_tax,
+    };
+    if (planningReady) {
+      settings.ss_annual_bill = inputs.ss_bill;
+      settings.ss_annual_akiko = inputs.ss_akiko;
+      settings.ss_start_age_bill = inputs.ss_start_bill;
+      settings.ss_start_age_akiko = inputs.ss_start_akiko;
+    }
     try {
       await apiFetch('/api/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          withdrawal_rate:            inputs.rate,
-          withdrawal_return_rate:     inputs.return_rate,
-          withdrawal_inflation_rate:  inputs.inflation_rate,
-          withdrawal_years:           inputs.years,
-          tax_rate_ordinary:          inputs.ordinary_tax,
-          tax_rate_gains:             inputs.gains_tax,
-        }),
+        body: JSON.stringify(settings),
       });
       loadRmd();
     } catch (err) {
@@ -312,8 +429,15 @@ document.addEventListener('DOMContentLoaded', () => {
   loadWithdrawal(true);
   loadRmd();
 
-  ['wdRate', 'wdReturn', 'wdInflation', 'wdYears', 'wdOrdinaryTax', 'wdGainsTax'].forEach(id => {
-    document.getElementById(id).addEventListener('input', queueWithdrawalSave);
+  ['wdRate', 'wdReturn', 'wdInflation', 'wdYears', 'wdOrdinaryTax', 'wdGainsTax',
+   'ssBill', 'ssAkiko', 'ssStartBill', 'ssStartAkiko'].forEach(id => {
+    document.getElementById(id).addEventListener('input', (event) => {
+      if (event.target.id.startsWith('ss')) {
+        ssEdited = true;
+        planningReady = true;
+      }
+      queueWithdrawalSave();
+    });
   });
 
   document.getElementById('birthdateBill').addEventListener('change', (e) => {

@@ -9,18 +9,59 @@
       <div class="auto-refresh-label">Auto-refresh</div>
       <div class="auto-refresh-controls">
         <input type="number" id="refreshIntervalInput" min="0" max="1440" step="1"
-               title="Minutes between price updates. 0 turns auto-refresh off."
+               title="Minutes between price updates. 0 turns this interval off. Prices still refresh daily at 9:00 PM Eastern."
                aria-label="Auto-refresh interval in minutes">
         <span class="auto-refresh-unit">min</span>
         <button type="button" class="btn btn-sm btn-secondary" id="refreshOffBtn">Off</button>
       </div>
       <div class="auto-refresh-status" id="refreshIntervalStatus">every 15 min · next —</div>
+      <div class="auto-refresh-daily">Daily at 9:00 PM Eastern</div>
     </div>
     <span class="last-updated" id="lastUpdated"></span>
     <button class="btn btn-secondary" id="refreshBtn" onclick="refreshPrices()">Refresh Prices</button>
   </div>
 </div>
 <div id="refreshStatus" style="display:none" class="alert"></div>
+
+<!-- Period investment gain -->
+<section class="period-returns" id="periodReturns" aria-label="Investment gain or loss">
+  <div class="period-returns-header">
+    <h2 class="card-title">Investment Gain / Loss</h2>
+    <p class="period-returns-note">Deposits and withdrawals are excluded, same as the Performance page.</p>
+  </div>
+  <div class="period-returns-grid">
+    <article class="card summary-card period-card">
+      <div class="card-label">Last Day</div>
+      <div class="card-value" id="periodGain-day">—</div>
+      <div class="card-sub" id="periodPct-day">—</div>
+      <div class="period-since" id="periodSince-day"></div>
+    </article>
+    <article class="card summary-card period-card">
+      <div class="card-label">Last Week</div>
+      <div class="card-value" id="periodGain-week">—</div>
+      <div class="card-sub" id="periodPct-week">—</div>
+      <div class="period-since" id="periodSince-week"></div>
+    </article>
+    <article class="card summary-card period-card">
+      <div class="card-label">Last Month</div>
+      <div class="card-value" id="periodGain-month">—</div>
+      <div class="card-sub" id="periodPct-month">—</div>
+      <div class="period-since" id="periodSince-month"></div>
+    </article>
+    <article class="card summary-card period-card">
+      <div class="card-label">Last Year</div>
+      <div class="card-value" id="periodGain-year">—</div>
+      <div class="card-sub" id="periodPct-year">—</div>
+      <div class="period-since" id="periodSince-year"></div>
+    </article>
+    <article class="card summary-card period-card">
+      <div class="card-label">Year to Date</div>
+      <div class="card-value" id="periodGain-ytd">—</div>
+      <div class="card-sub" id="periodPct-ytd">—</div>
+      <div class="period-since" id="periodSince-ytd"></div>
+    </article>
+  </div>
+</section>
 
 <!-- Summary cards -->
 <div class="summary-cards">

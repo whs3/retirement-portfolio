@@ -74,7 +74,7 @@ Package-based Flask backend with a plain HTML/JS frontend. No build step.
 - `_parse_positive_float()` rejects NaN, inf, and negative values for numeric fields (used for settings, allocations, etc.).
 - `_parse_float()` rejects NaN and inf but allows negatives — used for holdings shares/cost_basis/current_value to support sell transactions.
 - Settings updates use an `ALLOWED_SETTINGS` whitelist in `services/settings.py` (`fmp_api_key`, `price_refresh_minutes`, `birthdate_*`, `withdrawal_*`, `tax_rate_ordinary`, `tax_rate_gains`, `drift_threshold_pts`), each with its own parser/range check.
-- A background thread (started in `create_app()`, skipped in tests) auto-refreshes prices on `price_refresh_minutes` (default 15; `0` disables). Dashboard widget reads/writes this setting.
+- A background thread (started in `create_app()`, skipped in tests) auto-refreshes prices on `price_refresh_minutes` (default 15; `0` disables the interval). The same thread also refreshes once a day at 9:00 PM Eastern (`America/New_York`), including when the interval is off. The last successful daily run is stored as `daily_price_refresh_at`. Dashboard widget reads/writes the interval.
 
 **API surface**
 | Method | Path | Purpose |
@@ -84,6 +84,7 @@ Package-based Flask backend with a plain HTML/JS frontend. No build step.
 | PUT | `/api/holdings/<id>` | Update holding |
 | DELETE | `/api/holdings/<id>` | Delete holding |
 | GET | `/api/portfolio/summary` | Totals + allocation breakdown (includes `owner_allocation` and `account_type_allocation`) |
+| GET | `/api/portfolio/returns` | Investment gain for last day, week, month, year, and year to date (DB snapshots only; captures today's snapshot first) |
 | GET | `/api/allocations` | Target allocations |
 | PUT | `/api/allocations` | Save target allocations (must sum to 100%) |
 | GET | `/api/rebalance` | Buy/Sell/Hold recommendations per category with suggested trades (account + ticker) and `drift_threshold_pts` |
@@ -111,7 +112,7 @@ Package-based Flask backend with a plain HTML/JS frontend. No build step.
 **Page summaries**
 | Page | Template | JS | Description |
 |------|----------|----|-------------|
-| Dashboard | `dashboard.html` | `dashboard.js` | By Owner + By Account Type doughnut charts + portfolio totals; category allocation table sorted by value; auto-refresh widget (minutes, 0 = off); drift alert banner when a category is at least the drift threshold (default 5 pts) off its rebalance target |
+| Dashboard | `dashboard.html` | `dashboard.js` | Investment gain/loss for last day, week, month, year, and year to date; By Owner + By Account Type doughnut charts + portfolio totals; category allocation table sorted by value; auto-refresh widget (minutes, 0 = off) and a daily 9:00 PM Eastern price refresh; drift alert banner when a category is at least the drift threshold (default 5 pts) off its rebalance target |
 | Holdings | `holdings.html` | `holdings.js` | CRUD table for all holdings; Owner and Account Type filter dropdowns; search summary shows totals row; inline price refresh; Import CSV button (app's own export format, all-or-nothing); supports sell transactions via negative shares/cost_basis/current_value; Ticker Symbol is first field with auto-focus and auto-fetch on input (600 ms debounce); shares support up to 6 decimal places; second item in nav bar |
 | Rebalance | `rebalance.html` | `rebalance.js` | Buy/Sell/Hold recommendations vs target allocations; "Where to trade" column naming account + ticker; editable drift threshold (saved to settings); zero-target categories filtered from chart and table |
 | Audit | `audit.html` | `audit.js` | Audit log with search/filter; shows only the last 7 days (older entries are archived) |
@@ -142,13 +143,16 @@ Package-based Flask backend with a plain HTML/JS frontend. No build step.
 - `services.fund_index.extract_fund_index()` — regex extraction of tracked index from fund description.
 - `validators.parse_positive_float()` / `parse_float()` — numeric input at API boundaries (`parse_float` allows negatives for sells).
 - `services.prices.refresh_all_prices()` — shared bulk yfinance refresh used by the API and the auto-refresh scheduler; captures a daily snapshot on success.
-- `services.price_scheduler.start_price_refresh_scheduler()` — daemon thread; interval from `price_refresh_minutes` (0 = off).
+- `services.price_scheduler.start_price_refresh_scheduler()` — daemon thread; interval from `price_refresh_minutes` (0 = off) plus a daily refresh at 9:00 PM Eastern.
 - `services.audit.archive_old_entries()` / `start_audit_archiver()` — moves audit-log lines older than `RETENTION_DAYS` into `audit_archive/`, keeping the live file (and `/api/audit`) fast (see above).
-- `services.snapshots.capture_snapshot()` / `backfill_if_empty()` / `get_performance_history()` — daily portfolio value snapshots backing the Performance page (see above).
+- `services.snapshots.capture_snapshot()` / `backfill_once()` / `get_performance_history()` — daily portfolio value snapshots backing the Performance page (see above).
+- `services.period_returns.portfolio_period_returns()` — last day / week / month / year / YTD investment gain for the dashboard strip (see above).
 
 **Rebalance recommendations** (`services.rebalance.build_recommendations()`): one row per category; `action` is Buy/Sell only when `|current_pct - target_pct|` reaches the drift threshold (`drift_threshold_pts` setting, default 5, range 0–50, read via `services.settings.get_drift_threshold_pts()` and editable on the Rebalance page), otherwise Hold. Each row includes `positions` (holdings in that category) and, for Sells, `trades` filled in account order: taxable (`Broker`, `Cash Management`, larger lot first) → `Roth IRA` → `IRA`/`Rollover IRA` → `401k`/`403b` → unknown. Buys get no trades, just a note pointing at accounts that already hold the category.
 
 **Dashboard drift alerts**: `dashboard.js` fetches `/api/rebalance` and shows a banner for every category whose `action` is Buy or Sell (so it uses the same configurable threshold, shown in the banner title), sorted by largest drift first, and suggests the first sell trade's ticker/account or an account that already holds the category. Zero-target categories are excluded, matching the Rebalance page's own filtering convention. The banner is hidden entirely when nothing crosses the threshold.
+
+**Dashboard period returns** (`services/period_returns.py`, `GET /api/portfolio/returns`): the strip at the top of the dashboard. Dollar gain and time-weighted percent come from `period_return()` over daily snapshots, so a deposit is not a gain (same definition as the Performance page). Last day / week / month / year start at the latest snapshot on or before that date (a Monday compares with Friday when the weekend has no row). Year to date starts at the first snapshot on or after January 1, matching the Performance page's YTD slice. `partial` is true when recorded history starts after the requested date, or when the snapshot used is more than a few days older than that date; the card then shows the actual comparison date. A period with no earlier snapshot is `available: false`. The route calls `capture_snapshot()` first so the period end matches the holdings total. No yfinance call and no rate limit.
 
 **Overlap page details** (`services.overlap.build_overlap()`, `services.etf_holdings`)
 - Each holding is broken down to individual stocks: `stock` at full value; `etf`/`mutual_fund` via `get_etf_holdings()`, with any uncovered weight going to "Other Holdings" (`__OTHER__`); `bond` and any ticker in `BOND_ETF_TICKERS` (incl. Treasury-bill ETFs like SGOV/BIL/USFR) go straight to "Bond / Fixed Income" (`__BOND_FI__`) without a lookup.

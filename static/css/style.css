@@ -148,7 +148,8 @@ body {
   color: var(--text-muted);
 }
 
-.auto-refresh-status {
+.auto-refresh-status,
+.auto-refresh-daily {
   font-size: .7rem;
   color: var(--text-muted);
 }
@@ -193,6 +194,39 @@ body {
 }
 
 .summary-card { margin-bottom: 0; }
+
+.period-returns { margin-bottom: 1.5rem; }
+
+.period-returns-header { margin-bottom: .75rem; }
+
+.period-returns-header .card-title { margin-bottom: .15rem; }
+
+.period-returns-note {
+  font-size: .875rem;
+  color: var(--text-muted);
+}
+
+.period-returns-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.period-card { padding: 1rem .85rem; }
+
+.period-card .card-value {
+  font-size: 1.2rem;
+  letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.period-since {
+  font-size: .75rem;
+  color: var(--text-muted);
+  margin-top: .35rem;
+}
+
+.period-since.is-partial { color: var(--warning); }
 
 .card-label {
   font-size: .75rem;
@@ -494,6 +528,12 @@ body {
   grid-template-columns: 1.1fr 1fr 0.9fr 1.2fr 0.8fr 1.3fr auto;
   align-items: end;
   margin-bottom: 0.5rem;
+}
+
+@media (max-width: 900px) {
+  .period-returns-grid {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
 }
 
 @media (max-width: 768px) {

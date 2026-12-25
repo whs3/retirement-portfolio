@@ -52,11 +52,74 @@ function fmtPct(n) {
   return n.toFixed(2) + '%';
 }
 
+function fmtSigned(n) {
+  return (n > 0 ? '+' : '') + fmt(n);
+}
+
+function fmtIsoDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric',
+  });
+}
+
 function esc(s) {
   return String(s ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function renderPeriod(p) {
+  const gainEl = document.getElementById('periodGain-' + p.key);
+  const pctEl = document.getElementById('periodPct-' + p.key);
+  const sinceEl = document.getElementById('periodSince-' + p.key);
+  if (!gainEl || !pctEl || !sinceEl) return;
+
+  gainEl.className = 'card-value';
+  pctEl.className = 'card-sub';
+  sinceEl.className = 'period-since';
+  gainEl.removeAttribute('title');
+
+  if (!p.available || p.gain == null) {
+    gainEl.textContent = '—';
+    pctEl.textContent = '—';
+    sinceEl.textContent = 'Not enough history';
+    return;
+  }
+
+  const pos = p.gain > 0;
+  const neg = p.gain < 0;
+  const tone = pos ? 'text-success' : (neg ? 'text-danger' : '');
+  gainEl.textContent = fmtSigned(p.gain);
+  pctEl.textContent = (pos ? '+' : '') + fmtPct(p.gain_pct);
+  if (tone) {
+    gainEl.classList.add(tone);
+    pctEl.classList.add(tone);
+  }
+  sinceEl.textContent = 'since ' + fmtIsoDate(p.start_date);
+  if (p.partial) {
+    sinceEl.textContent += ' · closest snapshot';
+    sinceEl.classList.add('is-partial');
+  }
+  let title = fmt(p.start_value) + ' on ' + fmtIsoDate(p.start_date);
+  if (p.net_flow) {
+    const direction = p.net_flow > 0 ? 'deposits' : 'withdrawals';
+    title += '. Excludes ' + fmt(Math.abs(p.net_flow)) + ' of net ' + direction;
+  }
+  gainEl.title = title;
+}
+
+async function loadPeriodReturns() {
+  try {
+    const data = await apiFetch('/api/portfolio/returns');
+    for (const period of data.periods || []) renderPeriod(period);
+  } catch (err) {
+    document.querySelectorAll('.period-since').forEach(el => {
+      el.textContent = 'Could not load';
+    });
+    console.error('loadPeriodReturns failed:', err);
+  }
 }
 
 async function loadSummary() {
@@ -526,6 +589,7 @@ async function refreshPrices(opts = {}) {
     lastRefreshAt = new Date();
     updateTimestamp(lastRefreshAt);
     loadSummary();
+    loadPeriodReturns();
     loadHoldings();
     loadDriftAlerts();
   } catch (err) {
@@ -691,6 +755,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initRefreshWidget();
   loadRefreshSetting();
   loadSummary();
+  loadPeriodReturns();
   loadHoldings();
   loadDriftAlerts();
 });

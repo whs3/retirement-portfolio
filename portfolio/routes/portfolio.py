@@ -3,8 +3,10 @@
 from flask import Blueprint, jsonify, request
 
 from portfolio.db import get_db
+from portfolio.services.period_returns import portfolio_period_returns
 from portfolio.services.rebalance import build_recommendations
 from portfolio.services.settings import get_drift_threshold_pts
+from portfolio.services.snapshots import capture_snapshot
 from portfolio.validators import is_significant_value
 
 bp = Blueprint("portfolio_api", __name__)
@@ -90,6 +92,17 @@ def portfolio_summary():
         "owner_allocation": owner_allocation,
         "account_type_allocation": account_type_allocation,
     })
+
+
+@bp.route("/api/portfolio/returns")
+def portfolio_returns():
+    """Investment gain for last day, week, month, year, and year to date.
+
+    Captures today's snapshot first (no network) so the period end matches
+    the holdings total on the dashboard. Reads stored snapshots only.
+    """
+    capture_snapshot()
+    return jsonify(portfolio_period_returns())
 
 
 @bp.route("/api/allocations", methods=["GET"])

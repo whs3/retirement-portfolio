@@ -10,7 +10,7 @@ The backend is organized as a `portfolio` Python package with an app factory, bl
 
 | Page | Description |
 |------|-------------|
-| **Dashboard** | Total value, cost basis, gain/loss; allocation by asset type, category, owner, and account type; holdings summary; one-click price refresh; auto-refresh interval widget (default 15 minutes, 0 = off); drift alert banner when a category is 5+ points off its rebalance target |
+| **Dashboard** | Investment gain/loss for the last day, week, month, year, and year to date (deposits and withdrawals excluded); total value, cost basis, lifetime gain/loss; allocation by asset type, category, owner, and account type; holdings summary; one-click price refresh; auto-refresh interval widget (default 15 minutes, 0 = off) plus a daily refresh at 9:00 PM Eastern; drift alert banner when a category is 5+ points off its rebalance target |
 | **Holdings** | Add, edit, delete positions (stocks, bonds, ETFs, mutual funds, cash); owner and account type; sell via negative amounts or **Sell all**; live Yahoo Finance prices; search/sort/filter |
 | **Performance** | Portfolio value over time (3M / 6M / YTD / 12M); optional benchmark comparison (S&P 500, NASDAQ, Russell 2000, S&P MidCap 400, or short-term Treasuries); stacked category breakdown; individual holdings % change; monthly gain/loss table |
 | **Price Lookup** | 12-month history for any ticker; market indices on open (S&P 500, NASDAQ, S&P MidCap 400, Russell 2000, short-term Treasuries); analyst data for stocks; fund family, category, AUM, expense ratio, tracked index for funds |
@@ -187,6 +187,7 @@ All JSON APIs are same-origin. Mutating requests need a CSRF token (`X-CSRFToken
 | POST | `/api/holdings/sell-all` | Offset a position to zero (ticker + owner + account) |
 | POST | `/api/holdings/refresh-prices` | Bulk price refresh (rate limited) |
 | GET | `/api/portfolio/summary` | Totals and allocation breakdowns |
+| GET | `/api/portfolio/returns` | Last day / week / month / year / YTD investment gain |
 | GET/PUT | `/api/allocations` | Target allocations (must sum to 100% on PUT) |
 | GET | `/api/rebalance` | Buy / Sell / Hold recommendations |
 | GET | `/api/performance` | Daily history + category/holding series (rate limited) |
@@ -211,7 +212,7 @@ Designed for **home-lab / LAN** use, not public internet exposure:
 - **Rate limits** — expensive endpoints (price refresh, overlap, performance, insights)
 - **Input validation** — ticker format and numeric fields (NaN/inf rejected; sells allow negatives)
 - **Response headers** — `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`
-- **Settings** — FMP API key stored server-side; API only reports whether it is set. Price auto-refresh interval (`price_refresh_minutes`, default 15, `0` = off) is stored the same way and applied by a background thread.
+- **Settings** — FMP API key stored server-side; API only reports whether it is set. Price auto-refresh interval (`price_refresh_minutes`, default 15, `0` = off) is stored the same way and applied by a background thread. That thread also refreshes prices every day at 9:00 PM Eastern, including when the interval is off.
 
 If you reverse-proxy or expose the app beyond the LAN, add authentication and HTTPS yourself; the built-in allowlist is not a substitute for a proper auth layer.
 

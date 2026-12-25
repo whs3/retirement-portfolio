@@ -14,6 +14,7 @@ let fetchedPrice = null;  // cached price from last "Fetch" call
 let sortCol      = 'purchase_date';
 let sortDir      = -1;  // 1 = asc, -1 = desc
 let lastQuantityField = 'shares';  // 'shares' or 'costBasis' — which one to (re)derive the other from
+let costBasisManual   = false; // add mode, auto-calc off: user typed a cost basis to keep
 let tickerFilter = '';  // exact ticker to restrict the table to, set by clicking a ticker in the summary
 
 function fmt(n) {
@@ -209,9 +210,11 @@ function renderTable() {
 function openModal(id = null) {
   editingId = id;
   lastQuantityField = 'shares';
+  costBasisManual   = false;
   const title     = document.getElementById('modalTitle');
   const submitBtn = document.getElementById('submitBtn');
-  document.getElementById('costBasisHint').style.display = id === null ? '' : 'none';
+  // Share auto-calc is add-only; editing a lot must not rewrite its share count.
+  document.getElementById('calcSharesGroup').style.display = id === null ? '' : 'none';
 
   if (id !== null) {
     const h = holdings.find(x => x.id === id);
@@ -450,32 +453,61 @@ async function fetchPrice() {
     if (data.category && !document.getElementById('category').value.trim()) {
       document.getElementById('category').value = data.category;
     }
-    if (lastQuantityField === 'costBasis') recalcSharesFromCost(); else recalcCurrentValue();
+    applyQuantityFromPrice();
   } catch (err) {
     display.textContent = `Request failed: ${err.message}`;
     fetchedPrice = null;
   }
 }
 
+// Add mode only, and only while the checkbox is on. Editing a lot never
+// rewrites its share count from a cost-basis tweak.
+function calcSharesFromCostEnabled() {
+  const box = document.getElementById('calcSharesFromCost');
+  return editingId === null && !!(box && box.checked);
+}
+
+// Fill cost basis from shares × price unless the user is typing it themselves.
+function shouldMirrorCostBasis() {
+  return editingId === null && (calcSharesFromCostEnabled() || !costBasisManual);
+}
+
+function applyQuantityFromPrice() {
+  if (lastQuantityField !== 'costBasis') {
+    recalcCurrentValue();
+    return;
+  }
+  if (calcSharesFromCostEnabled()) {
+    recalcSharesFromCost();
+    return;
+  }
+  // Add mode with the box unchecked: keep the typed cost basis and share count,
+  // but still refresh market value when a price arrives. Edit mode leaves the
+  // lot alone after a cost-basis edit, same as before this checkbox existed.
+  if (editingId === null && costBasisManual) recalcCurrentValue();
+}
+
 function recalcCurrentValue() {
   const ticker = document.getElementById('ticker').value.toUpperCase();
-  const shares = parseFloat(document.getElementById('shares').value) || 0;
+  const sharesRaw = document.getElementById('shares').value;
+  // Price can arrive before shares. Don't blank a cost basis the user already typed.
+  if (sharesRaw.trim() === '' && costBasisManual && !calcSharesFromCostEnabled()) return;
+  const shares = parseFloat(sharesRaw) || 0;
   if (ticker === '$$CASH') {
     document.getElementById('currentValue').value = shares.toFixed(2);
-    if (editingId === null) document.getElementById('costBasis').value = shares.toFixed(2);
+    if (shouldMirrorCostBasis()) document.getElementById('costBasis').value = shares.toFixed(2);
     return;
   }
   if (fetchedPrice === null) return;
   const cv = (shares * fetchedPrice).toFixed(2);
   document.getElementById('currentValue').value = cv;
-  if (editingId === null) document.getElementById('costBasis').value = cv;
+  if (shouldMirrorCostBasis()) document.getElementById('costBasis').value = cv;
 }
 
 // Inverse of recalcCurrentValue: given a target cost basis, back into the
-// share count a live price implies. Add-mode only — editing an existing lot
-// should not silently rewrite its share count from a cost-basis tweak.
+// share count a live price implies. Runs only when the checkbox is checked.
 function recalcSharesFromCost() {
-  if (editingId !== null) return;
+  if (!calcSharesFromCostEnabled()) return;
   const ticker = document.getElementById('ticker').value.toUpperCase();
   const cost   = parseFloat(document.getElementById('costBasis').value);
   if (!Number.isFinite(cost)) return;
@@ -500,7 +532,21 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('costBasis').addEventListener('input', () => {
     lastQuantityField = 'costBasis';
+    if (!calcSharesFromCostEnabled()) {
+      costBasisManual = true;
+      return;
+    }
+    costBasisManual = false;
     recalcSharesFromCost();
+  });
+  document.getElementById('calcSharesFromCost').addEventListener('change', () => {
+    if (calcSharesFromCostEnabled()) {
+      costBasisManual = false;
+      lastQuantityField = 'costBasis';
+      recalcSharesFromCost();
+    } else if (document.getElementById('costBasis').value.trim() !== '') {
+      costBasisManual = true;
+    }
   });
 
   let fetchTimer = null;
@@ -508,7 +554,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const val = document.getElementById('ticker').value.toUpperCase();
     if (val === '$$CASH') {
       document.getElementById('assetType').value = 'cash';
-      if (lastQuantityField === 'costBasis') recalcSharesFromCost(); else recalcCurrentValue();
+      applyQuantityFromPrice();
       return;
     }
     clearTimeout(fetchTimer);

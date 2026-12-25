@@ -132,10 +132,15 @@
         </div>
 
         <div class="form-group">
-          <label for="costBasis">Cost Basis ($) <span class="required">*</span>
-            <small id="costBasisHint" style="font-weight:normal;color:var(--text-muted)">(enter to auto-calc shares from live price)</small>
-          </label>
+          <label for="costBasis">Cost Basis ($) <span class="required">*</span></label>
           <input type="number" id="costBasis" step="0.01" placeholder="0.00" required>
+        </div>
+
+        <div class="form-group form-group-full" id="calcSharesGroup">
+          <label class="checkbox-label" for="calcSharesFromCost">
+            <input type="checkbox" id="calcSharesFromCost">
+            Calculate shares from cost basis using the live price
+          </label>
         </div>
 
         <div class="form-group">

@@ -353,6 +353,26 @@ body {
 
 .form-group textarea { resize: vertical; }
 
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  cursor: pointer;
+}
+.form-group .checkbox-label input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  padding: 0;
+  margin: 0;
+  flex: 0 0 auto;
+  accent-color: var(--primary);
+}
+.form-group .checkbox-label input[type="checkbox"]:focus {
+  box-shadow: none;
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 .form-actions { display: flex; justify-content: flex-end; gap: .75rem; }
 
 /* ── Modal ───────────────────────────────────────────────────────────────── */
